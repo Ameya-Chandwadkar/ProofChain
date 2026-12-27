@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="section">
+  <p class="breadcrumb"><a href="/">Engagements</a> / {{ engagement.name }}</p>
+  <h1>{{ engagement.name }}</h1>
+  <p class="lead">
+    {{ engagement.client_name }} · period {{ engagement.period_start }} to {{ engagement.period_end }}
+    · created by {{ engagement.created_by }}
+  </p>
+
+  <div class="card integrity {% if verification.ok %}integrity-ok{% else %}integrity-bad{% endif %}">
+    <div>
+      <h2>Audit trail integrity</h2>
+      {% if verification.ok %}
+        <p><span class="pill pill-ok">Chain verified</span>
+           All {{ verification.events_checked }} events recomputed and linked correctly.</p>
+      {% else %}
+        <p><span class="pill pill-bad">Tampering detected</span>
+           First broken event: seq {{ verification.first_broken_seq }}. {{ verification.reason }}</p>
+      {% endif %}
+    </div>
+    <a class="button-secondary" href="/api/engagements/{{ engagement.slug }}/audit/verify">View verification JSON</a>
+  </div>
+
+  <div class="card">
+    <h2>Audit trail</h2>
+    <p class="hint">Append-only. Showing the latest {{ events | length }} of {{ total_events }} events, newest first.</p>
+    <table class="table table-mono">
+      <thead>
+        <tr><th>Seq</th><th>Time (UTC)</th><th>Event</th><th>Actor</th><th>Role</th><th>Payload</th><th>Row hash</th></tr>
+      </thead>
+      <tbody>
+        {% for ev in events %}
+        <tr>
+          <td>{{ ev.seq }}</td>
+          <td>{{ ev.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+          <td>{{ ev.event_type }}</td>
+          <td>{{ ev.actor }}</td>
+          <td>{{ ev.actor_role }}</td>
+          <td class="payload">{{ ev.payload }}</td>
+          <td class="hash" title="{{ ev.row_hash }}">{{ ev.row_hash[:16] }}…</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="section">
+  <h1>Engagements</h1>
+  <p class="lead">Each engagement is an isolated workspace with its own audit trail. Nothing is shared between engagements.</p>
+
+  {% if error %}
+  <div class="notice notice-error" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <div class="card">
+    <h2>New engagement</h2>
+    <form method="post" action="/engagements" class="grid-form">
+      <label>Engagement name
+        <input name="name" required maxlength="200" placeholder="e.g. FY26 AI governance review">
+      </label>
+      <label>Client (fictional or your own)
+        <input name="client_name" required maxlength="200" placeholder="e.g. Northwind Components Ltd">
+      </label>
+      <label>Period start
+        <input type="date" name="period_start" required>
+      </label>
+      <label>Period end
+        <input type="date" name="period_end" required>
+      </label>
+      <label>Your name
+        <input name="actor" required maxlength="128" placeholder="Recorded on every audit event">
+      </label>
+      <label>Role
+        <select name="actor_role">
+          {% for role in roles %}
+          <option value="{{ role }}" {% if role == "associate" %}selected{% endif %}>{{ role | capitalize }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <div class="form-actions">
+        <button type="submit">Create engagement</button>
+        <span class="hint">Role is self-declared in this build. Authentication arrives with the review workflow.</span>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Existing engagements</h2>
+    {% if engagements %}
+    <table class="table">
+      <thead>
+        <tr><th>Engagement</th><th>Client</th><th>Period</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for e in engagements %}
+        <tr>
+          <td><a href="/engagements/{{ e.slug }}">{{ e.name }}</a></td>
+          <td>{{ e.client_name }}</td>
+          <td>{{ e.period_start }} to {{ e.period_end }}</td>
+          <td><span class="pill pill-neutral">{{ e.status }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No engagements yet. Create one above to start an audit trail.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
