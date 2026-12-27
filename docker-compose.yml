@@ -3,10 +3,11 @@ services:
     image: mysql:8.4
     container_name: proofchain-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run "python -m app.cli init" first}
       MYSQL_DATABASE: proofchain
       MYSQL_USER: proofchain
-      MYSQL_PASSWORD: ${PROOFCHAIN_DB_PASSWORD:?set PROOFCHAIN_DB_PASSWORD in .env}
+      MYSQL_PASSWORD: ${PROOFCHAIN_DB_PASSWORD:?run "python -m app.cli init" first}
+      PROOFCHAIN_APP_PASSWORD: ${PROOFCHAIN_APP_PASSWORD:?run "python -m app.cli init" first}
     ports:
       - "127.0.0.1:3307:3306"
     command:
@@ -14,14 +15,15 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
       - --default-time-zone=+00:00
       - --sql-mode=STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION,ONLY_FULL_GROUP_BY
-      # Lets the non-privileged app user create the append-only audit triggers while binary logging is on.
+      # Lets the schema owner create the append-only triggers while binary logging is on.
       - --log-bin-trust-function-creators=1
     volumes:
       - proofchain-mysql-data:/var/lib/mysql
       - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
-      interval: 5s
+      # TCP on purpose: the image's temporary first-run server only listens on the socket.
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysqladmin ping -h 127.0.0.1 -uroot --silent"]
+      interval: 3s
       timeout: 5s
       retries: 40
 

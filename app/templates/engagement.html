@@ -1,48 +1,55 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="section">
-  <p class="breadcrumb"><a href="/">Engagements</a> / {{ engagement.name }}</p>
-  <h1>{{ engagement.name }}</h1>
-  <p class="lead">
-    {{ engagement.client_name }} · period {{ engagement.period_start }} to {{ engagement.period_end }}
-    · created by {{ engagement.created_by }}
-  </p>
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Engagements</a> / {{ engagement.name }}</nav>
+<h1>{{ engagement.name }}</h1>
+<dl class="facts">
+  <div><dt>Client</dt><dd>{{ engagement.client_name }}</dd></div>
+  <div><dt>Period</dt><dd>{{ engagement.period_start }} to {{ engagement.period_end }}</dd></div>
+  <div><dt>Created by</dt><dd>{{ engagement.created_by }}</dd></div>
+</dl>
 
-  <div class="card integrity {% if verification.ok %}integrity-ok{% else %}integrity-bad{% endif %}">
-    <div>
-      <h2>Audit trail integrity</h2>
-      {% if verification.ok %}
-        <p><span class="pill pill-ok">Chain verified</span>
-           All {{ verification.events_checked }} events recomputed and linked correctly.</p>
-      {% else %}
-        <p><span class="pill pill-bad">Tampering detected</span>
-           First broken event: seq {{ verification.first_broken_seq }}. {{ verification.reason }}</p>
-      {% endif %}
-    </div>
-    <a class="button-secondary" href="/api/engagements/{{ engagement.slug }}/audit/verify">View verification JSON</a>
+<section class="card integrity {{ 'integrity-ok' if verification.ok else 'integrity-bad' }}" aria-labelledby="integrity">
+  <div>
+    <h2 id="integrity">Audit trail integrity</h2>
+    {% if verification.ok %}
+    <p><strong class="state-ok">Verified</strong>
+      {{ verification.events_checked }} event{{ "" if verification.events_checked == 1 else "s" }} checked just now. Every seal and link matches.</p>
+    {% else %}
+    <p role="alert"><strong class="state-bad">Integrity check failed</strong>
+      {% if verification.first_broken_seq %}At event {{ verification.first_broken_seq }}: {% endif %}{{ verification.reason }}.
+      Do not rely on this trail until it has been investigated.</p>
+    {% endif %}
   </div>
+  {% if verification.ok %}
+  <a class="button-secondary" href="/engagements/{{ engagement.slug }}/receipt">Download receipt</a>
+  {% endif %}
+</section>
 
-  <div class="card">
-    <h2>Audit trail</h2>
-    <p class="hint">Append-only. Showing the latest {{ events | length }} of {{ total_events }} events, newest first.</p>
-    <table class="table table-mono">
+<section class="card" aria-labelledby="trail">
+  <h2 id="trail">Audit trail</h2>
+  {% if events %}
+  <p class="hint">Newest first{% if events | length == events_shown %}, latest {{ events_shown }} events{% endif %}. Times are UTC.</p>
+  <div class="table-wrap">
+    <table>
       <thead>
-        <tr><th>Seq</th><th>Time (UTC)</th><th>Event</th><th>Actor</th><th>Role</th><th>Payload</th><th>Row hash</th></tr>
+        <tr><th scope="col">#</th><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Actor</th><th scope="col">Details</th><th scope="col">Seal</th></tr>
       </thead>
       <tbody>
         {% for ev in events %}
-        <tr>
+        <tr{% if ev.seq == verification.first_broken_seq %} class="row-bad"{% endif %}>
           <td>{{ ev.seq }}</td>
-          <td>{{ ev.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
-          <td>{{ ev.event_type }}</td>
-          <td>{{ ev.actor }}</td>
-          <td>{{ ev.actor_role }}</td>
-          <td class="payload">{{ ev.payload }}</td>
-          <td class="hash" title="{{ ev.row_hash }}">{{ ev.row_hash[:16] }}…</td>
+          <td class="nowrap">{{ ev.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+          <td class="mono nowrap">{{ ev.event_type }}</td>
+          <td>{{ ev.actor }}<br><span class="hint">{{ ev.actor_role | capitalize }}</span></td>
+          <td class="mono payload">{{ ev.payload }}</td>
+          <td class="mono"><details><summary>{{ ev.row_hash[:12] }}</summary><span class="payload">{{ ev.row_hash }}</span></details></td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% else %}
+  <p class="hint">No audit events are present. A valid engagement always has at least one.</p>
+  {% endif %}
 </section>
 {% endblock %}

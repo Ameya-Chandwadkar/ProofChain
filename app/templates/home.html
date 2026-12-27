@@ -1,66 +1,67 @@
 {% extends "base.html" %}
+
+{% macro field(name, label, type="text", maxlength=None, hint=None) %}
+<div class="field">
+  <label for="{{ name }}">{{ label }}</label>
+  <input id="{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ form.get(name, '') }}" required
+    {%- if maxlength %} maxlength="{{ maxlength }}"{% endif %}
+    {%- if errors.get(name) %} aria-invalid="true" aria-describedby="{{ name }}-error"
+    {%- elif hint %} aria-describedby="{{ name }}-hint"{% endif %}>
+  {% if errors.get(name) %}<p class="field-error" id="{{ name }}-error">{{ errors[name] }}</p>
+  {% elif hint %}<p class="hint" id="{{ name }}-hint">{{ hint }}</p>{% endif %}
+</div>
+{% endmacro %}
+
 {% block content %}
-<section class="section">
-  <h1>Engagements</h1>
-  <p class="lead">Each engagement is an isolated workspace with its own audit trail. Nothing is shared between engagements.</p>
+<h1>Engagements</h1>
+<p class="lead">Each engagement is a separate workspace with its own audit trail.</p>
 
-  {% if error %}
-  <div class="notice notice-error" role="alert">{{ error }}</div>
-  {% endif %}
-
-  <div class="card">
-    <h2>New engagement</h2>
-    <form method="post" action="/engagements" class="grid-form">
-      <label>Engagement name
-        <input name="name" required maxlength="200" placeholder="e.g. FY26 AI governance review">
-      </label>
-      <label>Client (fictional or your own)
-        <input name="client_name" required maxlength="200" placeholder="e.g. Northwind Components Ltd">
-      </label>
-      <label>Period start
-        <input type="date" name="period_start" required>
-      </label>
-      <label>Period end
-        <input type="date" name="period_end" required>
-      </label>
-      <label>Your name
-        <input name="actor" required maxlength="128" placeholder="Recorded on every audit event">
-      </label>
-      <label>Role
-        <select name="actor_role">
-          {% for role in roles %}
-          <option value="{{ role }}" {% if role == "associate" %}selected{% endif %}>{{ role | capitalize }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <div class="form-actions">
-        <button type="submit">Create engagement</button>
-        <span class="hint">Role is self-declared in this build. Authentication arrives with the review workflow.</span>
-      </div>
-    </form>
-  </div>
-
-  <div class="card">
-    <h2>Existing engagements</h2>
-    {% if engagements %}
-    <table class="table">
+<section class="card" aria-labelledby="existing">
+  <h2 id="existing">Existing engagements</h2>
+  {% if engagements %}
+  <div class="table-wrap">
+    <table>
       <thead>
-        <tr><th>Engagement</th><th>Client</th><th>Period</th><th>Status</th></tr>
+        <tr><th scope="col">Engagement</th><th scope="col">Client</th><th scope="col">Period</th><th scope="col">Status</th></tr>
       </thead>
       <tbody>
         {% for e in engagements %}
         <tr>
           <td><a href="/engagements/{{ e.slug }}">{{ e.name }}</a></td>
           <td>{{ e.client_name }}</td>
-          <td>{{ e.period_start }} to {{ e.period_end }}</td>
-          <td><span class="pill pill-neutral">{{ e.status }}</span></td>
+          <td class="nowrap">{{ e.period_start }} to {{ e.period_end }}</td>
+          <td>{{ e.status | capitalize }}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
-    {% else %}
-    <p class="empty">No engagements yet. Create one above to start an audit trail.</p>
-    {% endif %}
   </div>
+  {% else %}
+  <p class="hint">No engagements yet. Create the first one below.</p>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="new">
+  <h2 id="new">New engagement</h2>
+  {% if errors %}
+  <p class="notice" role="alert">The engagement was not created. Correct the marked fields and try again.</p>
+  {% endif %}
+  <form method="post" action="/engagements" class="grid-form">
+    {{ field("name", "Engagement name", maxlength=200) }}
+    {{ field("client_name", "Client", maxlength=200) }}
+    {{ field("period_start", "Period start", type="date") }}
+    {{ field("period_end", "Period end", type="date") }}
+    {{ field("actor", "Your name", maxlength=128, hint="Recorded in the audit trail. Sign-in is not available yet.") }}
+    <div class="field">
+      <label for="actor_role">Your role</label>
+      <select id="actor_role" name="actor_role"{% if errors.get("actor_role") %} aria-invalid="true" aria-describedby="actor_role-error"{% endif %}>
+        {% for role in roles %}
+        <option value="{{ role }}"{% if role == form.get("actor_role") %} selected{% endif %}>{{ role | capitalize }}</option>
+        {% endfor %}
+      </select>
+      {% if errors.get("actor_role") %}<p class="field-error" id="actor_role-error">{{ errors["actor_role"] }}</p>{% endif %}
+    </div>
+    <div class="form-actions"><button type="submit">Create engagement</button></div>
+  </form>
 </section>
 {% endblock %}

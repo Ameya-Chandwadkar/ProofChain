@@ -1,10 +1,9 @@
-"""ORM models for Part 1: engagements and the hash-chained audit log.
+"""ORM models: engagements and the sealed, hash-chained audit log.
 
-Schema changes go through Alembic migrations in migrations/versions/.
-Every later business table will carry engagement_id so data never crosses engagements.
+Schema changes go through Alembic migrations in migrations/versions/. A test fails if
+these models and the migrations drift apart. Every business table carries engagement_id
+so data never crosses engagements.
 """
-
-from __future__ import annotations
 
 import datetime as dt
 
@@ -13,6 +12,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -23,9 +23,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 
-ENGAGEMENT_STATUSES = ("active", "archived")
-ACTOR_ROLES = ("associate", "manager", "partner", "system")
+HUMAN_ROLES = ("associate", "manager", "partner")
+ACTOR_ROLES = (*HUMAN_ROLES, "system")
 GENESIS_HASH = "0" * 64
+
+INNODB = {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4", "mysql_collate": "utf8mb4_0900_ai_ci"}
 
 
 class Engagement(Base):
@@ -33,28 +35,22 @@ class Engagement(Base):
     __table_args__ = (
         CheckConstraint("status IN ('active','archived')", name="ck_engagements_status"),
         CheckConstraint("period_end >= period_start", name="ck_engagements_period"),
-        {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4", "mysql_collate": "utf8mb4_0900_ai_ci"},
+        INNODB,
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    slug: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
-    name: Mapped[str] = mapped_column(String(200), nullable=False)
-    client_name: Mapped[str] = mapped_column(String(200), nullable=False)
-    period_start: Mapped[dt.date] = mapped_column(Date, nullable=False)
-    period_end: Mapped[dt.date] = mapped_column(Date, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
-    created_by: Mapped[str] = mapped_column(String(128), nullable=False)
-    created_at: Mapped[dt.datetime] = mapped_column(DATETIME(fsp=6), nullable=False)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    client_name: Mapped[str] = mapped_column(String(200))
+    period_start: Mapped[dt.date] = mapped_column(Date)
+    period_end: Mapped[dt.date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
+    created_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[dt.datetime] = mapped_column(DATETIME(fsp=6))
 
 
 class AuditEvent(Base):
-    """Append-only, hash-chained log of every engagement action.
-
-    Each row stores the hash of the previous row in the same engagement (prev_hash)
-    and its own hash (row_hash). MySQL triggers (created in migration 0001) reject
-    UPDATE and DELETE, and verify_chain() recomputes every hash to detect tampering
-    that bypasses the triggers.
-    """
+    """One append-only audit event. See app/audit.py for how rows are linked and sealed."""
 
     __tablename__ = "audit_events"
     __table_args__ = (
@@ -64,18 +60,35 @@ class AuditEvent(Base):
             "actor_role IN ('associate','manager','partner','system')",
             name="ck_audit_actor_role",
         ),
-        {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4", "mysql_collate": "utf8mb4_0900_ai_ci"},
+        Index("ix_audit_events_created_at", "created_at"),
+        INNODB,
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     engagement_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("engagements.id", ondelete="RESTRICT"), nullable=False
+        String(36), ForeignKey("engagements.id", ondelete="RESTRICT", name="fk_audit_engagement")
     )
-    seq: Mapped[int] = mapped_column(Integer, nullable=False)
-    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
-    actor: Mapped[str] = mapped_column(String(128), nullable=False)
-    actor_role: Mapped[str] = mapped_column(String(32), nullable=False)
-    payload: Mapped[str] = mapped_column(Text, nullable=False)  # canonical JSON text, hashed as stored
-    created_at: Mapped[dt.datetime] = mapped_column(DATETIME(fsp=6), nullable=False)
-    prev_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    row_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer)
+    event_type: Mapped[str] = mapped_column(String(64))
+    actor: Mapped[str] = mapped_column(String(128))
+    actor_role: Mapped[str] = mapped_column(String(32))
+    payload: Mapped[str] = mapped_column(Text)  # canonical JSON text, sealed exactly as stored
+    created_at: Mapped[dt.datetime] = mapped_column(DATETIME(fsp=6))
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    row_hash: Mapped[str] = mapped_column(String(64))
+
+
+class AuditHead(Base):
+    """Sealed length and tip of each engagement's chain, so missing events are detectable."""
+
+    __tablename__ = "audit_heads"
+    __table_args__ = (INNODB,)
+
+    engagement_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("engagements.id", ondelete="RESTRICT", name="fk_audit_head_engagement"),
+        primary_key=True,
+    )
+    event_count: Mapped[int] = mapped_column(Integer)
+    head_hash: Mapped[str] = mapped_column(String(64))
+    seal: Mapped[str] = mapped_column(String(64))

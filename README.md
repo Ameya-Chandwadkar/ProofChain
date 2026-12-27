@@ -1,94 +1,104 @@
 # ProofChain
 
-An audit and AI-governance workpaper platform. Engagements are isolated workspaces, and every action is recorded in a tamper-evident, hash-chained audit trail.
+An audit and AI-governance workpaper platform. ProofChain is being built to test company records for financial anomalies and governance failures, and to link every claim in its workpapers to the evidence behind it.
 
 > Educational assurance aid. Not a statutory audit opinion or legal certification.
 
-## Status: Part 1 of 8 (foundation)
+## Status: part 1 of 8
 
-Delivered in this part:
+Part 1 is the foundation the rest depends on: isolated engagements and an audit trail that shows when history has been changed.
 
-- MySQL 8.4 storage via SQLAlchemy, with Alembic migrations.
-- Engagement creation with validation, isolated per engagement.
-- Append-only, SHA-256 hash-chained audit log. MySQL triggers block `UPDATE` and `DELETE`.
-- Verification that recomputes every hash and reports the first broken event.
-- Web UI (engagement list, create form, engagement detail with integrity status) and JSON endpoints.
-- CLI: `migrate`, `list`, `verify-audit`.
-- Test suite covering schema, validation, chain integrity, tamper detection, concurrency, isolation, and the web and API surface.
-
-Not yet built: data ingestion, policy mapping, detection, workpapers, review workflow, evaluation lab. See the roadmap in the project chat.
-
-## Requirements
-
-- Windows PowerShell or any shell
-- Python 3.12
-- Docker Desktop (runs MySQL)
+| Part | Scope | State |
+|---|---|---|
+| 1 | Engagements and tamper-evident audit trail | Done |
+| 2 | Synthetic engagement data, hidden answer key, file upload | Planned |
+| 3 | Policy ingestion and mapping to ISO/IEC 42001, NIST AI RMF and the EU AI Act | Planned |
+| 4 | Deterministic control tests | Planned |
+| 5 | Machine-learning anomaly detection and combined ranking | Planned |
+| 6 | Evidence-linked workpapers with re-verification | Planned |
+| 7 | Maker-checker review workflow | Planned |
+| 8 | Adversarial evaluation lab, Partner Brief and exports | Planned |
 
 ## Setup
 
-Run these from the project root (`D:\BIG4\proofchain`).
-
-1. Create `.env` with local secrets. A generated `.env` already exists on the development machine and is git-ignored. For a fresh clone, create it with these keys:
-
-   ```
-   PROOFCHAIN_DB_PASSWORD=<choose a strong password>
-   MYSQL_ROOT_PASSWORD=<choose a strong password>
-   PROOFCHAIN_DATABASE_URL=mysql+pymysql://proofchain:<same password as PROOFCHAIN_DB_PASSWORD>@127.0.0.1:3307/proofchain
-   ```
-
-2. Start MySQL:
-
-   ```powershell
-   docker compose up -d
-   ```
-
-3. Create the virtual environment and install dependencies:
-
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-   ```
-
-4. Apply migrations:
-
-   ```powershell
-   .\.venv\Scripts\python.exe -m app.cli migrate
-   ```
-
-## Run
+You need Python 3.12 and Docker. Commands are for PowerShell, from the project root.
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m app.cli init
+docker compose up -d --wait
+.\.venv\Scripts\python.exe -m app.cli migrate
+.\.venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --port 8000
 ```
 
-Then open http://127.0.0.1:8000. Health check: http://127.0.0.1:8000/healthz
+Then open http://127.0.0.1:8000.
 
-## Test
+`init` writes a git-ignored `.env` with random passwords and the audit key. **Back up `PROOFCHAIN_AUDIT_KEY` separately from the database.** Without it, existing audit trails cannot be verified.
+
+### Upgrading a copy from before migration 0002
+
+1. Add `PROOFCHAIN_APP_PASSWORD`, `PROOFCHAIN_OWNER_DATABASE_URL` and `PROOFCHAIN_AUDIT_KEY` to `.env`, and point `PROOFCHAIN_DATABASE_URL` at `proofchain_app`. `.env.example` shows the format.
+2. Create the new database account, then migrate:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q
+docker compose up -d --wait
+docker exec proofchain-mysql bash /docker-entrypoint-initdb.d/01-accounts.sh
+.\.venv\Scripts\python.exe -m app.cli migrate
 ```
 
-Tests rebuild a disposable `proofchain_test` database from the migrations on every run. They never touch the `proofchain` working data.
+The migration checks every existing trail first and stops without changes if one is broken.
 
-## Verify an audit trail
+## How the audit trail works
+
+- **Sealed events.** Each event carries an HMAC-SHA256 over its content and the previous event's seal. The key is kept outside the database, so someone who can edit rows still cannot produce valid seals.
+- **Sealed head.** Each engagement also stores a sealed event count and newest seal, which exposes deleted events.
+- **Record check.** The engagement's details are compared with those sealed in its creation event.
+- **Restricted account.** The web app's database account can add audit events but cannot update or delete them. Triggers also block the schema owner.
+- **Receipts.** A receipt is a small sealed file recording the trail's state. Kept outside the database, it exposes a rollback to an older copy.
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.cli verify-audit <engagement-slug>
+.\.venv\Scripts\python.exe -m app.cli verify-audit <slug>
+.\.venv\Scripts\python.exe -m app.cli receipt <slug> receipt.json
+.\.venv\Scripts\python.exe -m app.cli verify-audit <slug> --receipt receipt.json
 ```
 
-Exit code 0 means every hash was recomputed and linked correctly. Exit code 1 reports the first altered event.
+`verify-audit` exits with 0 if the trail is intact, 1 if the integrity check fails, and 2 for any other problem.
 
-## Design notes
+### What it detects
 
-- **Money** will be stored as integer cents (first used in Part 2).
-- **Timestamps** are UTC with microsecond precision (`DATETIME(6)`).
-- **Hash chain:** each event hashes its canonical JSON content plus the previous event's hash, per engagement. Appends lock the engagement row, so concurrent writers keep sequence numbers gap-free.
-- **Migrations** are written explicitly so the schema can be reviewed line by line.
+| Change made directly in the database | Detected |
+|---|---|
+| Editing, reordering or removing events | Yes |
+| Deleting the newest events, or all of them | Yes |
+| Editing the engagement's details | Yes |
+| Rebuilding the chain without the key | Yes |
+| Restoring a complete older copy | Only with a later receipt |
+| Deleting an engagement and its whole trail | No, unless you hold a receipt or other record of it |
+| Any change by someone who also has the audit key | Only with a receipt whose history was changed |
 
-## Known limitations (Part 1)
+## Tests
 
-- **No authentication.** The actor name and role are self-declared. Real identity and roles arrive with the review workflow in Part 7.
-- **Append-only is enforced by triggers, and the hash chain detects tampering.** Anyone with write access to the database can drop the triggers. The chain still exposes an edit, but only if someone runs the verification.
-- **`log_bin_trust_function_creators=1`** is set in `docker-compose.yml` so the application user can create the triggers while binary logging is on. This is a local development setting, not a production configuration.
-- **Single-node only.** Engagement locks use MySQL row locks, which are sufficient for one application instance.
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+The tests need the MySQL container. They rebuild their own `proofchain_test` databases and never touch the working one. They include simulated attacks with full database access, concurrent writers, and both outcomes of the re-sealing migration.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `app/audit.py` | Sealing, verification and receipts |
+| `app/engagements.py` | Engagement validation and creation |
+| `app/grants.py` | What the web app's database account may do |
+| `app/main.py` | Web pages and JSON endpoints |
+| `app/cli.py` | Setup, migration and verification commands |
+| `migrations/` | Reviewed, hand-written schema changes |
+
+## Limitations
+
+- **No sign-in yet.** Names and roles are self-declared, so the trail proves what was recorded, not who typed it. Sign-in is planned with the review workflow in part 7. Until then, run ProofChain only on your own machine.
+- **Detection, not prevention.** Someone with owner access to the database can still destroy data. Verification shows that it happened.
+- **One audit key.** There is no key rotation yet.
+- **Development database settings.** `docker-compose.yml` is meant for local use, not production.
